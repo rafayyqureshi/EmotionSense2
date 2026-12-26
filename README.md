@@ -1,71 +1,39 @@
-# EmotionSense2 — Emotion Classification Research
+# EmotionSense2
 
-**Streamlit · BERT · GPT · Training & evaluation**
+[Try the classifier](https://rafay-qureshi.netlify.app/#emotion) · [Test metrics and confusion matrix](metrics.json) · [Training pipeline](benchmark.py)
 
-A research workspace for comparing text-emotion classifiers, exploring probability distributions and running training workflows.
+An English text classifier that runs locally in Python and in the browser. Both use the same fitted weights. No API key or model server is required.
 
-## Project overview
+## Held-out evaluation
 
-| Component | Purpose |
-| --- | --- |
-| Streamlit interface | Text input, model selection, comparison and training controls |
-| BERT and GPT classifiers | Model definitions and checkpoint loading |
-| Training pipeline | Data preparation, fine-tuning and saved checkpoints |
-| Evaluation tools | Model comparison and result visualizations |
-| Demo mode | Illustrative interface output when PyTorch is unavailable |
+| Model | Accuracy | Macro F1 |
+| --- | ---: | ---: |
+| Most common training label | 34.64% | 0.086 |
+| TF-IDF + balanced logistic regression | **88.82%** | **0.844** |
 
-The six labels are sadness, joy, love, anger, fear and surprise. Demo probabilities are generated for interface exploration and should not be interpreted as trained-model predictions.
+The [DAIR-AI Emotion corpus](https://huggingface.co/datasets/dair-ai/emotion) contains English social media posts labeled for sadness, joy, love, anger, fear and surprise. The training script pins the revision and verifies each file by SHA-256. It removes duplicate token sequences within and across the official splits, prioritizing training, then validation, then test. The remaining splits contain 15,969 / 1,993 / 1,986 texts.
 
-## Interface setup
+A 5,000-term vocabulary and IDF are fitted only on training text. Validation macro F1 selects C=10 from 1, 10 and 50. The reported test scores use the exported six-decimal weights. The benchmark checks every test prediction against scikit-learn. Confusion matrix rows are actual labels, columns are predictions.
 
-Create and activate a virtual environment, then install the application dependencies:
+Surprise had the weakest F1 (0.699, 65 examples). Bag-of-words features lose word order and can miss negation or sarcasm. Scores are uncalibrated. A prediction describes language in a post, not the author's mental state. Unknown vocabulary produces no prediction.
 
-~~~bash
+## Run with Python 3.12
+
+```sh
 python -m pip install -r requirements.txt
 streamlit run app.py
-~~~
+```
 
-The UI requires Streamlit 1.27 or newer for its rerun controls. The dependency file intentionally omits PyTorch; install a compatible PyTorch distribution in the same environment when using model inference or training.
+The default classifier uses the checked-in JSON model. To reproduce the weights and report from the original data, run the following in a clean environment from this directory.
 
-Trained checkpoint files and downloaded datasets are not committed. Model mode expects the local checkpoints described below.
+```sh
+python -m pip install -r benchmark-requirements.txt
+OPENBLAS_NUM_THREADS=1 python benchmark.py
+python -m unittest test_inference
+```
 
-## Training workflow
+The benchmark downloads the splits or accepts matching train.parquet, validation.parquet and test.parquet files. Raw posts are excluded from this repository.
 
-After installing PyTorch and the project dependencies, download/preprocess the dataset and train both classifiers:
+## Optional neural models
 
-~~~bash
-python setup_and_train.py --num_epochs 2
-~~~
-
-To train one classifier after preparing the data:
-
-~~~bash
-python src/train.py --model bert --num_epochs 2
-python src/train.py --model gpt --num_epochs 2
-~~~
-
-Use --help on the scripts to inspect batch-size, learning-rate and output-directory options. Training downloads model/data assets and requires suitable local compute.
-
-## Checkpoints and results
-
-| Path | Purpose |
-| --- | --- |
-| models/bert_emotion_classifier.pt | Local BERT checkpoint |
-| models/gpt_emotion_classifier.pt | Local GPT checkpoint |
-| src/data_processing.py | Data download, exploration and preprocessing |
-| src/train.py | Fine-tuning entry point |
-| src/evaluate.py | Evaluation and model comparison |
-| results/ | Existing experiment figures |
-| notebooks/ | Exploration scripts |
-
-### Included experiment figure
-
-![Existing BERT training-curve artifact](results/BERT_Emotion_Classifier_training_curves.png)
-
-This figure is an artifact included with the repository. The project does not claim independently verified production accuracy.
-
-## Status
-
-Research prototype. Results depend on the dataset, checkpoints and training configuration. The interface separates demo behavior from model-backed inference.
-
-[Software engineering portfolio](https://github.com/rafayyqureshi/rafay-portfolio)
+The original BERT and GPT training scripts remain available. Install PyTorch for your hardware alongside the app dependencies and run `python setup_and_train.py --num_epochs 2` before selecting local checkpoints. The numbers above apply only to the linear model. Missing dependencies or weights never trigger generated predictions.

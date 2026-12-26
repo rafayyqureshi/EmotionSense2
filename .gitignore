@@ -49,3 +49,4 @@ data/processed/*
 # Make sure tokenizer directories are tracked
 !models/bert_tokenizer/.gitkeep
 !models/gpt_tokenizer/.gitkeep 
+*.parquet

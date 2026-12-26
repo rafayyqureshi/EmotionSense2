@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import subprocess
 import time
-import random  # For demo mode
+
 
 # Set page configuration - this must be the first Streamlit command
 st.set_page_config(
@@ -24,36 +24,39 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Try to import torch, but provide fallback for Python 3.13 compatibility
-TORCH_AVAILABLE = False
+
+from classify import load, predict
+
+st.title("EmotionSense2")
+st.caption("English text · Six labels · DAIR-AI Emotion")
+mode = st.sidebar.radio("Model", ["TF-IDF + logistic regression", "Local transformer checkpoints"])
+if mode.startswith("TF-IDF"):
+    try:
+        fitted = load()
+    except (OSError, ValueError):
+        st.error("Classifier unavailable. Run python benchmark.py to rebuild the model.")
+        st.stop()
+    st.caption("Held-out macro F1 0.844 · 1,986 texts. Scores are uncalibrated.")
+    query = st.text_area("Enter English text", max_chars=3000)
+    if st.button("Classify"):
+        result = predict(query, fitted)
+        if result is None:
+            st.warning("No known terms. Try a longer English sentence.")
+        else:
+            st.subheader(max(result, key=result.get).title())
+            st.dataframe(
+                pd.DataFrame(sorted(result.items(), key=lambda x: -x[1]), columns=["Label", "Score"]))
+    st.stop()
+
 try:
     import torch
     from transformers import AutoTokenizer
-    TORCH_AVAILABLE = True
+    from models.bert_classifier import BertForEmotionClassification
+    from models.gpt_classifier import GPTForEmotionClassification
+    from src.utils import get_device, EMOTIONS
 except ImportError:
-    st.error("PyTorch is not available. Running in demo mode only.")
-
-# Add project root to path
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-
-# Import project modules only if torch is available
-if TORCH_AVAILABLE:
-    try:
-        from models.bert_classifier import BertForEmotionClassification
-        from models.gpt_classifier import GPTForEmotionClassification
-        from src.utils import get_device, EMOTIONS
-    except ImportError:
-        st.error("Failed to import model modules. Some functionality may be limited.")
-else:
-    # Define EMOTIONS for demo mode
-    EMOTIONS = {
-        0: "sadness",
-        1: "joy", 
-        2: "love",
-        3: "anger",
-        4: "fear",
-        5: "surprise"
-    }
+    st.error("Install the optional transformer dependencies and train a checkpoint first.")
+    st.stop()
 
 # Constants
 MODEL_DIR = "models"
@@ -67,11 +70,6 @@ MAX_LENGTH = 128
 def load_models():
     """Load BERT and GPT models if available."""
     models = {}
-    
-    if not TORCH_AVAILABLE:
-        st.sidebar.error("❌ PyTorch is not available with Python 3.13")
-        st.sidebar.info("💡 Running in demo mode")
-        return models
     
     device = get_device()
     
@@ -121,12 +119,6 @@ def run_command(command):
 
 def classify_text(text, model_info):
     """Classify text using the provided model."""
-    if not TORCH_AVAILABLE:
-        # Generate random probabilities for demo mode
-        probabilities = np.random.dirichlet(np.ones(len(EMOTIONS)), size=1)[0]
-        predicted_class = np.argmax(probabilities)
-        return predicted_class, probabilities
-    
     model = model_info["model"]
     tokenizer = model_info["tokenizer"]
     
@@ -204,12 +196,6 @@ def show_training_options():
     """Show options for training models."""
     st.markdown("## Train Models")
     
-    if not TORCH_AVAILABLE:
-        st.error("⚠️ PyTorch is not available with Python 3.13. Training is not possible.")
-        st.info("To train models, you need to use a Python version 3.8-3.10 with compatible PyTorch.")
-        st.code("# Install PyTorch with: \npip install torch==1.13.1")
-        return
-    
     st.warning("⚠️ No trained models found. You'll need to train the models before using the app.")
     
     st.markdown("### Training Options")
@@ -268,7 +254,6 @@ def show_training_options():
 # Main app function
 def main():
     # Header
-    st.title("EmotionSense: Emotion Classification")
     st.markdown("""
     This app allows you to classify emotions in text using both BERT and GPT models.
     Enter your text below to see which emotions are detected!
@@ -280,119 +265,6 @@ def main():
     
     # Load models
     models = load_models()
-    
-    # Check if PyTorch is available
-    if not TORCH_AVAILABLE:
-        st.warning("⚠️ Running in DEMO MODE - PyTorch is not available with Python 3.13")
-        st.info("This is a simulation with random predictions. For real predictions, you need PyTorch compatible with your Python version.")
-        
-        # Text input for demo mode
-        text_input = st.text_area(
-            "Enter text to classify (demo mode):",
-            value="I'm so happy today! Everything is going well and the weather is perfect.",
-            height=150,
-        )
-        
-        selected_model = st.radio(
-            "Select model(s) to use:",
-            options=["BERT (Demo)", "GPT (Demo)", "Compare Both (Demo)"],
-            index=2,
-        )
-        
-        # Process button for demo mode
-        if st.button("Classify Emotion (Demo)"):
-            st.markdown("---")
-            st.subheader("Demo Classification Results")
-            
-            # Generate random results for demo
-            if selected_model in ["BERT (Demo)", "Compare Both (Demo)"]:
-                with st.spinner("Classifying with BERT (Demo)..."):
-                    bert_class, bert_probs = classify_text(text_input, {})  # Empty model info for demo
-                    bert_emotion = EMOTIONS[bert_class]
-                    
-                    # Display BERT results
-                    bert_col1, bert_col2 = st.columns([1, 2])
-                    with bert_col1:
-                        st.markdown("### BERT Model (Demo)")
-                        st.markdown(f"**Detected Emotion:** {bert_emotion}")
-                        st.markdown(f"**Confidence:** {bert_probs[bert_class]:.2f}")
-                    
-                    with bert_col2:
-                        bert_fig = plot_emotion_probabilities(bert_probs, "BERT (Demo)")
-                        st.pyplot(bert_fig)
-            
-            # Generate random results for GPT demo
-            if selected_model in ["GPT (Demo)", "Compare Both (Demo)"]:
-                with st.spinner("Classifying with GPT (Demo)..."):
-                    gpt_class, gpt_probs = classify_text(text_input, {})  # Empty model info for demo
-                    gpt_emotion = EMOTIONS[gpt_class]
-                    
-                    # Display GPT results
-                    gpt_col1, gpt_col2 = st.columns([1, 2])
-                    with gpt_col1:
-                        st.markdown("### GPT Model (Demo)")
-                        st.markdown(f"**Detected Emotion:** {gpt_emotion}")
-                        st.markdown(f"**Confidence:** {gpt_probs[gpt_class]:.2f}")
-                    
-                    with gpt_col2:
-                        gpt_fig = plot_emotion_probabilities(gpt_probs, "GPT (Demo)")
-                        st.pyplot(gpt_fig)
-            
-            # Compare results if both models are used
-            if selected_model == "Compare Both (Demo)":
-                st.markdown("---")
-                st.subheader("Model Comparison (Demo)")
-                
-                # Create a comparison dataframe
-                comparison_df = pd.DataFrame({
-                    "Emotion": list(EMOTIONS.values()),
-                    "BERT Probability": bert_probs,
-                    "GPT Probability": gpt_probs
-                })
-                
-                # Show match or mismatch
-                if bert_class == gpt_class:
-                    st.success(f"✅ Both models agree: **{EMOTIONS[bert_class]}**")
-                else:
-                    st.warning(f"⚠️ Models disagree: **BERT:** {EMOTIONS[bert_class]} vs **GPT:** {EMOTIONS[gpt_class]}")
-                
-                # Display comparison table
-                st.dataframe(comparison_df.style.format({
-                    "BERT Probability": "{:.4f}",
-                    "GPT Probability": "{:.4f}"
-                }))
-                
-                # Plot comparison chart
-                fig, ax = plt.subplots(figsize=(12, 6))
-                comparison_df.plot(
-                    x="Emotion",
-                    y=["BERT Probability", "GPT Probability"],
-                    kind="bar",
-                    ax=ax
-                )
-                plt.title("BERT vs GPT Probability Comparison (Demo)", fontsize=15)
-                plt.xlabel("Emotion", fontsize=12)
-                plt.ylabel("Probability", fontsize=12)
-                plt.ylim(0, 1)
-                plt.xticks(rotation=30)
-                plt.tight_layout()
-                st.pyplot(fig)
-                
-        # Show information about the simulation
-        st.markdown("---")
-        st.markdown("### About Demo Mode")
-        st.info("""
-        **Demo Mode Information:**
-        - This demo uses random values to simulate emotion classification
-        - To run the actual models, you need:
-          1. Python 3.8-3.10 (compatible with PyTorch)
-          2. PyTorch installed (`pip install torch`)
-          3. Trained models (run training scripts)
-        """)
-        
-        # Show training info in sidebar
-        show_training_options()
-        return
     
     # Check if models are available
     if not models:
